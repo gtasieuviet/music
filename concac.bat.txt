@@ -8,9 +8,7 @@ net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo [!] Dang yeu cau quyen Administrator...
     where powershell >nul 2>&1
-    if %errorLevel% equ 0 (
-        powershell -Command "Start-Process '%~f0' -Verb RunAs"
-    )
+    if not errorlevel 1 powershell -Command "Start-Process '%~f0' -Verb RunAs"
     exit /b
 )
 
@@ -53,28 +51,33 @@ echo   ^|                          THONG TIN HE THONG ^& PHAN CUNG              
 echo   +====================================================================================+
 echo.
 where powershell >nul 2>&1
-if %errorLevel% equ 0 (
-    powershell -NoProfile -Command "$cs = Get-CimInstance Win32_ComputerSystem; $cpu = Get-CimInstance Win32_Processor; Write-Host '  Hang san xuat :' $cs.Manufacturer; Write-Host '  Model may     :' $cs.Model; Write-Host '  CPU           :' $cpu.Name; Write-Host '  So nhan/luong :' $cpu.NumberOfCores 'Cores /' $cpu.NumberOfLogicalProcessors 'Threads'"
-    echo.
-    echo   --- CHI TIET TUNG KHE RAM ------------------------------------------------------------
-    powershell -NoProfile -Command "Get-CimInstance Win32_PhysicalMemory | Select-Object @{N='KheCam';E={$_.DeviceLocator}}, @{N='DungLuong(GB)';E={[math]::Round($_.Capacity/1GB,2)}}, @{N='Bus(MHz)';E={$_.Speed}}, @{N='HangSX';E={$_.Manufacturer}}, @{N='MaRAM';E={$_.PartNumber}} | Format-Table -AutoSize"
-    echo   --- CARD DO HOA (GPU) ----------------------------------------------------------------
-    powershell -NoProfile -Command "Get-CimInstance Win32_VideoController | Select-Object Name, @{N='VRAM(MB)';E={[math]::Round($_.AdapterRAM/1MB,0)}}, DriverVersion | Format-Table -AutoSize"
-) else (
-    where wmic >nul 2>&1
-    if %errorLevel% equ 0 (
-        echo   --- HANG MAY ^& MODEL -----------------------------------------------------------------
-        wmic computersystem get manufacturer,model
-        echo   --- VI XU LY (CPU) -------------------------------------------------------------------
-        wmic cpu get name,numberofcores,numberoflogicalprocessors
-        echo   --- CHI TIET RAM ---------------------------------------------------------------------
-        wmic memorychip get devicelocator,capacity,speed,manufacturer,partnumber
-        echo   --- CARD DO HOA (GPU) ----------------------------------------------------------------
-        wmic path win32_videocontroller get name,adapterram,driverversion
-    ) else (
-        systeminfo | findstr /i "Host OS System Processor Total"
-    )
+if errorlevel 1 goto SYSINFO_NO_PS
+
+powershell -NoProfile -Command "$cs = Get-CimInstance Win32_ComputerSystem; $cpu = Get-CimInstance Win32_Processor; Write-Host '  Hang san xuat :' $cs.Manufacturer; Write-Host '  Model may     :' $cs.Model; Write-Host '  CPU           :' $cpu.Name; Write-Host '  So nhan/luong :' $cpu.NumberOfCores 'Cores /' $cpu.NumberOfLogicalProcessors 'Threads'"
+echo.
+echo   --- CHI TIET TUNG KHE RAM ------------------------------------------------------------
+powershell -NoProfile -Command "Get-CimInstance Win32_PhysicalMemory | Select-Object @{N='KheCam';E={$_.DeviceLocator}}, @{N='DungLuong(GB)';E={[math]::Round($_.Capacity/1GB,2)}}, @{N='Bus(MHz)';E={$_.Speed}}, @{N='HangSX';E={$_.Manufacturer}}, @{N='MaRAM';E={$_.PartNumber}} | Format-Table -AutoSize"
+echo   --- CARD DO HOA (GPU) ----------------------------------------------------------------
+powershell -NoProfile -Command "Get-CimInstance Win32_VideoController | Select-Object Name, @{N='VRAM(MB)';E={[math]::Round($_.AdapterRAM/1MB,0)}}, DriverVersion | Format-Table -AutoSize"
+goto SYSINFO_END
+
+:SYSINFO_NO_PS
+where wmic >nul 2>&1
+if errorlevel 1 (
+    systeminfo | findstr /i "Host OS System Processor Total"
+    goto SYSINFO_END
 )
+echo   --- HANG MAY ^& MODEL -----------------------------------------------------------------
+wmic computersystem get manufacturer,model
+echo   --- VI XU LY (CPU) -------------------------------------------------------------------
+wmic cpu get name,numberofcores,numberoflogicalprocessors
+echo   --- CHI TIET RAM ---------------------------------------------------------------------
+wmic memorychip get devicelocator,capacity,speed,manufacturer,partnumber
+echo   --- CARD DO HOA (GPU) ----------------------------------------------------------------
+wmic path win32_videocontroller get name,adapterram,driverversion
+
+:SYSINFO_END
+echo.
 pause
 goto MENU
 
@@ -86,38 +89,40 @@ echo   ^|              KIEM TRA O CUNG, SUC KHOE, CHUAN BOOT ^& BITLOCKER       
 echo   +====================================================================================+
 echo.
 where powershell >nul 2>&1
-if %errorLevel% equ 0 (
-    echo   --- 1. DANH SACH O CUNG VAT LY ^& %% SUC KHOE ---------------------------------------
-    powershell -NoProfile -Command "Get-CimInstance Win32_DiskDrive | Select-Object Index, Model, @{N='DungLuong(GB)';E={[math]::Round($_.Size/1GB,2)}}, InterfaceType, Status | Format-Table -AutoSize"
-    powershell -NoProfile -Command "if (Get-Command Get-PhysicalDisk -ErrorAction SilentlyContinue) { $disks = Get-PhysicalDisk; $rows = foreach ($d in $disks) { $pct = 'N/A'; if (Get-Command Get-StorageReliabilityCounter -ErrorAction SilentlyContinue) { $rel = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction SilentlyContinue; if ($null -ne $rel.Wear) { $pct = [string]([math]::Max(0, [math]::Min(100, 100 - [int]$rel.Wear))) + '%%' } }; [PSCustomObject]@{ ID=$d.DeviceId; TenO=$d.FriendlyName; Chuan=$d.BusType; SucKhoe=$d.HealthStatus; UocTinhSucKhoe=$pct } }; $rows | Format-Table -AutoSize }"
-    echo   --- 2. CAC PHAN VUNG DANG GAN KY TU ---------------------------------------------------
-    powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID, VolumeName, FileSystem, @{N='Tong(GB)';E={[math]::Round($_.Size/1GB,2)}}, @{N='Trong(GB)';E={[math]::Round($_.FreeSpace/1GB,2)}} | Format-Table -AutoSize"
-    echo   --- 3. CHUAN BOOT HIEN TAI ^& BITLOCKER -----------------------------------------------
-    powershell -NoProfile -Command "if ($env:firmware_type) { Write-Host '  Chuan khoi dong:' $env:firmware_type } else { bcdedit | findstr /i 'path' }"
+if errorlevel 1 goto DISK_NO_PS
+
+echo   --- 1. DANH SACH O CUNG VAT LY ^& %% SUC KHOE ---------------------------------------
+powershell -NoProfile -Command "Get-CimInstance Win32_DiskDrive | Select-Object Index, Model, @{N='DungLuong(GB)';E={[math]::Round($_.Size/1GB,2)}}, InterfaceType, Status | Format-Table -AutoSize"
+powershell -NoProfile -Command "if (Get-Command Get-PhysicalDisk -ErrorAction SilentlyContinue) { $disks = Get-PhysicalDisk; $rows = foreach ($d in $disks) { $pct = 'N/A'; if (Get-Command Get-StorageReliabilityCounter -ErrorAction SilentlyContinue) { $rel = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction SilentlyContinue; if ($null -ne $rel.Wear) { $pct = [string]([math]::Max(0, [math]::Min(100, 100 - [int]$rel.Wear))) + '%%' } }; [PSCustomObject]@{ ID=$d.DeviceId; TenO=$d.FriendlyName; Chuan=$d.BusType; SucKhoe=$d.HealthStatus; UocTinhSucKhoe=$pct } }; $rows | Format-Table -AutoSize }"
+echo   --- 2. CAC PHAN VUNG DANG GAN KY TU ---------------------------------------------------
+powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID, VolumeName, FileSystem, @{N='Tong(GB)';E={[math]::Round($_.Size/1GB,2)}}, @{N='Trong(GB)';E={[math]::Round($_.FreeSpace/1GB,2)}} | Format-Table -AutoSize"
+echo   --- 3. CHUAN BOOT HIEN TAI ^& BITLOCKER -----------------------------------------------
+powershell -NoProfile -Command "if ($env:firmware_type) { Write-Host '  Chuan khoi dong:' $env:firmware_type } else { bcdedit | findstr /i 'path' }"
+goto DISK_BITLOCKER
+
+:DISK_NO_PS
+echo   --- 1. O CUNG VAT LY ^& PHAN VUNG (CHE DO WINPE) --------------------------------------
+where wmic >nul 2>&1
+if errorlevel 1 (
+    echo list disk > "%TEMP%\dp_chk.txt"
+    echo list vol >> "%TEMP%\dp_chk.txt"
+    diskpart /s "%TEMP%\dp_chk.txt"
+    del "%TEMP%\dp_chk.txt" >nul 2>&1
 ) else (
-    echo   --- 1. O CUNG VAT LY ^& PHAN VUNG (CHE DO WINPE) --------------------------------------
-    where wmic >nul 2>&1
-    if %errorLevel% equ 0 (
-        wmic diskdrive get index,model,size,interfacetype,status
-        wmic logicaldisk get deviceid,volumename,filesystem,size,freespace
-    ) else (
-        echo list disk > "%TEMP%\dp_chk.txt"
-        echo list vol >> "%TEMP%\dp_chk.txt"
-        diskpart /s "%TEMP%\dp_chk.txt"
-        del "%TEMP%\dp_chk.txt" >nul 2>&1
-    )
-    echo.
-    echo   --- 2. CHUAN BOOT HIEN TAI ^& BITLOCKER -----------------------------------------------
-    if defined firmware_type (
-        echo   Chuan khoi dong: %firmware_type%
-    ) else (
-        bcdedit | findstr /i "path"
-    )
+    wmic diskdrive get index,model,size,interfacetype,status
+    wmic logicaldisk get deviceid,volumename,filesystem,size,freespace
 )
+echo.
+echo   --- 2. CHUAN BOOT HIEN TAI ^& BITLOCKER -----------------------------------------------
+if defined firmware_type (
+    echo   Chuan khoi dong: %firmware_type%
+) else (
+    bcdedit | findstr /i "path"
+)
+
+:DISK_BITLOCKER
 where manage-bde >nul 2>&1
-if %errorLevel% equ 0 (
-    manage-bde -status | findstr /i "Volume Conversion Protection"
-)
+if not errorlevel 1 manage-bde -status | findstr /i "Volume Conversion Protection"
 echo.
 set /p dp="  [?] Ban co muon mo nhanh Diskpart de chia/xoa phan vung khong? (Y/N): "
 if /i "%dp%"=="Y" (
@@ -141,54 +146,58 @@ echo     [0] Quay lai Menu chinh
 echo.
 set /p bchoice="  >> Chon kieu sua loi (0-2): "
 
-if "%bchoice%"=="1" (
-    echo.
-    where bootrec >nul 2>&1
-    if %errorLevel% equ 0 (
-        echo   [+] Tim thay Bootrec. Dang sua Boot chuan Legacy...
-        bootrec /fixmbr
-        bootrec /fixboot
-        bootrec /scanos
-        bootrec /rebuildbcd
-    ) else (
-        echo   [!] Khong co 'bootrec' tren moi truong nay. Chuyen sang 'bootsect /nt60 SYS /mbr'...
-        where bootsect >nul 2>&1
-        if %errorLevel% equ 0 (
-            bootsect /nt60 SYS /mbr
-        ) else (
-            echo   [X] Khong tim thay ca bootrec lan bootsect. Hay dung tool Fix Boot tren Desktop!
-        )
-    )
-    echo.
-    pause
-    goto MENU
-)
-if "%bchoice%"=="2" (
-    echo.
-    where powershell >nul 2>&1
-    if %errorLevel% equ 0 (
-        echo   Danh sach cac o dia hien co:
-        powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID, VolumeName, @{N='DungLuong(GB)';E={[math]::Round($_.Size/1GB,2)}} | Format-Table -AutoSize"
-        set /p winvol="  >> Nhap ky tu o chua Windows (vi du C hoac D): "
-        echo.
-        echo   [*] Dang tu dong quet phan vung khoi dong EFI (FAT32)...
-        powershell -NoProfile -Command "$efi = Get-Partition | Where-Object { $_.GptType -eq '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' } | Select-Object -First 1; if (-not $efi) { $efi = Get-Volume | Where-Object { $_.FileSystem -eq 'FAT32' -and $_.Size -lt 600MB -and $_.DriveType -eq 'Fixed' } | Get-Partition | Select-Object -First 1 }; if ($efi) { $autoAssigned = $false; if (-not $efi.DriveLetter) { $efi | Set-Partition -NewDriveLetter 'S'; $autoAssigned = $true; Write-Host '  [+] Da tim thay phan vung EFI va tu dong gan ky tu S:' -ForegroundColor Green } else { Write-Host ('  [+] Da tim thay phan vung EFI co san ky tu ' + $efi.DriveLetter + ':') -ForegroundColor Green }; $ltr = (Get-Partition -DiskNumber $efi.DiskNumber -PartitionNumber $efi.PartitionNumber).DriveLetter; bcdboot '%winvol%:\Windows' /s ($ltr + ':') /f UEFI; if ($autoAssigned -and $ltr -eq 'S') { Remove-PartitionAccessPath -DiskNumber $efi.DiskNumber -PartitionNumber $efi.PartitionNumber -AccessPath 'S:\' -ErrorAction SilentlyContinue; Write-Host '  [+] Da tu dong an lai phan vung EFI (go ky tu S:).' -ForegroundColor Cyan } } else { Write-Host '  [!] Khong tim thay phan vung EFI nao!' -ForegroundColor Red }"
-    ) else (
-        echo   [*] Che do WinPE khong co PowerShell - Hien danh sach Volume qua Diskpart:
-        echo list vol > "%TEMP%\dp_vol.txt"
-        diskpart /s "%TEMP%\dp_vol.txt"
-        del "%TEMP%\dp_vol.txt" >nul 2>&1
-        echo.
-        echo   [!] Neu phan vung FAT32 (100-300MB) chua co chu cai, hay mo Diskpart gan ky tu S truoc!
-        set /p winvol="  >> Nhap ky tu o chua Windows (vi du C hoac D): "
-        set /p efivol="  >> Nhap ky tu phan vung EFI FAT32 (vi du S hoac Z): "
-        bcdboot %winvol%:\Windows /s %efivol%: /f UEFI
-    )
-    echo.
-    pause
-    goto MENU
-)
+if "%bchoice%"=="1" goto FIX_LEGACY
+if "%bchoice%"=="2" goto FIX_UEFI
 goto MENU
+
+:FIX_LEGACY
+echo.
+where bootrec >nul 2>&1
+if errorlevel 1 goto TRY_BOOTSECT
+echo   [+] Tim thay Bootrec. Dang sua Boot chuan Legacy...
+bootrec /fixmbr
+bootrec /fixboot
+bootrec /scanos
+bootrec /rebuildbcd
+goto FIX_END
+
+:TRY_BOOTSECT
+echo   [!] Khong co 'bootrec' tren moi truong nay. Chuyen sang 'bootsect /nt60 SYS /mbr'...
+where bootsect >nul 2>&1
+if errorlevel 1 (
+    echo   [X] Khong tim thay ca bootrec lan bootsect. Hay dung tool Fix Boot tren Desktop!
+    goto FIX_END
+)
+bootsect /nt60 SYS /mbr
+
+:FIX_END
+echo.
+pause
+goto MENU
+
+:FIX_UEFI
+echo.
+where powershell >nul 2>&1
+if errorlevel 1 goto UEFI_NO_PS
+echo   Danh sach cac o dia hien co:
+powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID, VolumeName, @{N='DungLuong(GB)';E={[math]::Round($_.Size/1GB,2)}} | Format-Table -AutoSize"
+set /p winvol="  >> Nhap ky tu o chua Windows (vi du C hoac D): "
+echo.
+echo   [*] Dang tu dong quet phan vung khoi dong EFI (FAT32)...
+powershell -NoProfile -Command "$efi = Get-Partition | Where-Object { $_.GptType -eq '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' } | Select-Object -First 1; if (-not $efi) { $efi = Get-Volume | Where-Object { $_.FileSystem -eq 'FAT32' -and $_.Size -lt 600MB -and $_.DriveType -eq 'Fixed' } | Get-Partition | Select-Object -First 1 }; if ($efi) { $autoAssigned = $false; if (-not $efi.DriveLetter) { $efi | Set-Partition -NewDriveLetter 'S'; $autoAssigned = $true; Write-Host '  [+] Da tim thay phan vung EFI va tu dong gan ky tu S:' -ForegroundColor Green } else { Write-Host ('  [+] Da tim thay phan vung EFI co san ky tu ' + $efi.DriveLetter + ':') -ForegroundColor Green }; $ltr = (Get-Partition -DiskNumber $efi.DiskNumber -PartitionNumber $efi.PartitionNumber).DriveLetter; bcdboot '%winvol%:\Windows' /s ($ltr + ':') /f UEFI; if ($autoAssigned -and $ltr -eq 'S') { Remove-PartitionAccessPath -DiskNumber $efi.DiskNumber -PartitionNumber $efi.PartitionNumber -AccessPath 'S:\' -ErrorAction SilentlyContinue; Write-Host '  [+] Da tu dong an lai phan vung EFI (go ky tu S:).' -ForegroundColor Cyan } } else { Write-Host '  [!] Khong tim thay phan vung EFI nao!' -ForegroundColor Red }"
+goto FIX_END
+
+:UEFI_NO_PS
+echo   [*] Che do WinPE khong co PowerShell - Hien danh sach Volume qua Diskpart:
+echo list vol > "%TEMP%\dp_vol.txt"
+diskpart /s "%TEMP%\dp_vol.txt"
+del "%TEMP%\dp_vol.txt" >nul 2>&1
+echo.
+echo   [!] Neu phan vung FAT32 (100-300MB) chua co chu cai, hay mo Diskpart gan ky tu S truoc!
+set /p winvol="  >> Nhap ky tu o chua Windows (vi du C hoac D): "
+set /p efivol="  >> Nhap ky tu phan vung EFI FAT32 (vi du S hoac Z): "
+bcdboot %winvol%:\Windows /s %efivol%: /f UEFI
+goto FIX_END
 
 :: ------------------------------------------------------------------------------------
 :NETCHECK
@@ -226,16 +235,19 @@ echo.
 echo   Dang doc key luu san trong BIOS Mainboard...
 echo.
 where powershell >nul 2>&1
-if %errorLevel% equ 0 (
-    powershell -NoProfile -Command "(Get-CimInstance -query 'select * from SoftwareLicensingService').OA3xOriginalProductKey"
-) else (
-    where wmic >nul 2>&1
-    if %errorLevel% equ 0 (
-        wmic path softwarelicensingservice get OA3xOriginalProductKey
-    ) else (
-        echo   [!] WinPE ban rut gon khong ho tro doc key OEM qua CMD.
-    )
+if errorlevel 1 goto WINKEY_NO_PS
+powershell -NoProfile -Command "(Get-CimInstance -query 'select * from SoftwareLicensingService').OA3xOriginalProductKey"
+goto WINKEY_END
+
+:WINKEY_NO_PS
+where wmic >nul 2>&1
+if errorlevel 1 (
+    echo   [!] WinPE ban rut gon khong ho tro doc key OEM qua CMD.
+    goto WINKEY_END
 )
+wmic path softwarelicensingservice get OA3xOriginalProductKey
+
+:WINKEY_END
 echo.
 echo   (Neu trong khong hien gi nghia la may khong co key OEM tich hop san trong BIOS)
 pause
@@ -279,17 +291,15 @@ net start wuauserv >nul 2>&1
 
 echo   4. Dang don sach Thung rac (Recycle Bin)...
 where powershell >nul 2>&1
-if %errorLevel% equ 0 (
-    powershell -NoProfile -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"
-) else (
+if errorlevel 1 (
     rd /s /q C:\$Recycle.Bin >nul 2>&1
+) else (
+    powershell -NoProfile -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"
 )
 
 echo.
 echo   [+] HOAN TAT DON RAC! Dung luong o dia hien tai:
 where wmic >nul 2>&1
-if %errorLevel% equ 0 (
-    wmic logicaldisk where "drivetype=3" get deviceid,volumename,size,freespace
-)
+if not errorlevel 1 wmic logicaldisk where "drivetype=3" get deviceid,volumename,size,freespace
 pause
 goto MENU
