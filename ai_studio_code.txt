@@ -1,0 +1,915 @@
+@echo off
+setlocal DisableDelayedExpansion
+title CONG CU KY THUAT VIEN PRO v3.0 - ALL IN ONE (WIN & WINPE / ANHDV BOOT)
+mode con: cols=102 lines=40
+color 0B
+
+:: ============================================================================
+:: KHOI TAO & TU DONG NHAN DIEN MOI TRUONG
+:: ============================================================================
+:INIT
+cls
+echo.
+echo   [*] Dang khoi tao he thong va kiem tra moi truong...
+
+:: 1. Kiem tra WinPE hay Windows thuong
+set "IS_WINPE=0"
+reg query "HKLM\SYSTEM\CurrentControlSet\Control\MiniNT" >nul 2>&1
+if not errorlevel 1 (
+    set "IS_WINPE=1"
+    set "ENV_NAME=WinPE / Anhdv Boot"
+    set "PRIV_LEVEL=SYSTEM (Full)"
+) else (
+    set "ENV_NAME=Windows OS"
+    fltmc >nul 2>&1
+    if errorlevel 1 (
+        echo   [!] Can quyen Administrator de chay day du tinh nang. Dang xin quyen UAC...
+        where powershell >nul 2>&1
+        if not errorlevel 1 (
+            set "SELF_PATH=%~f0"
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:SELF_PATH -Verb RunAs" >nul 2>&1
+            exit /b
+        ) else (
+            echo   [X] Vui long chuot phai vao file va chon "Run as administrator"!
+            pause
+            exit /b
+        )
+    )
+    set "PRIV_LEVEL=Administrator"
+)
+
+:: 2. Kiem tra cong cu he thong (PowerShell & WMIC)
+set "HAS_PS=0"
+where powershell >nul 2>&1 && (
+    powershell -NoProfile -Command "$PSVersionTable.PSVersion.Major" >nul 2>&1 && set "HAS_PS=1"
+)
+
+set "HAS_WMIC=0"
+where wmic >nul 2>&1 && (
+    wmic computersystem get name >nul 2>&1 && set "HAS_WMIC=1"
+)
+
+:: 3. Nhan dien chuan Boot hien tai (UEFI / Legacy)
+set "BOOT_MODE=Khong ro"
+if "%IS_WINPE%"=="1" (
+    for /f "tokens=3" %%a in ('reg query "HKLM\SYSTEM\CurrentControlSet\Control" /v PEFirmwareType 2^>nul ^| findstr /i "PEFirmwareType"') do (
+        if "%%a"=="0x1" set "BOOT_MODE=Legacy BIOS"
+        if "%%a"=="0x2" set "BOOT_MODE=UEFI"
+    )
+) else (
+    set "BOOT_MODE=Legacy BIOS"
+    bcdedit /enum {current} 2>nul | findstr /i "winload.efi" >nul && set "BOOT_MODE=UEFI"
+)
+
+:: 4. Tu dong do tim phan vung chua Windows (bo qua o X: cua WinPE)
+set "WIN_DRV=NONE"
+set "ALL_WINS="
+if "%IS_WINPE%"=="0" (
+    set "WIN_DRV=%SystemDrive:~0,1%"
+    set "ALL_WINS=%SystemDrive:~0,1%:"
+) else (
+    for %%d in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do (
+        if exist "%%d:\Windows\System32\config\SYSTEM" (
+            if "%WIN_DRV%"=="NONE" set "WIN_DRV=%%d"
+            call set "ALL_WINS=%%ALL_WINS%% %%d:"
+        )
+    )
+)
+
+:: ============================================================================
+:: MENU CHINH
+:: ============================================================================
+:MENU
+cls
+echo.
+echo   +==============================================================================================+
+echo   ^|                 CONG CU KY THUAT VIEN PRO v3.0 (WINDOWS ^& WINPE / ANHDV BOOT)                ^|
+echo   +==============================================================================================+
+echo   ^|  Moi truong : %-22s ^|  Quyen han : %-28s        ^|
+echo   ^|  Chuan Boot : %-22s ^|  O Windows : %-28s        ^|
+echo   +==============================================================================================+
+echo   ^|                                                                                              ^|
+echo   ^|   [1] Cau hinh & Pin Laptop    (CPU, RAM tung khe, Main, VGA, do % chai pin)                 ^|
+echo   ^|   [2] O cung, SMART ^& BitLocker (GPT/MBR, suc khoe o, mo khoa / tat BitLocker, Diskpart)     ^|
+echo   ^|   [3] Cuu ho Boot Windows      (Tu dong gan ky tu EFI fix UEFI / sua boot Legacy MBR)        ^|
+echo   ^|   [4] Sua loi Windows          (SFC/DISM ca Online ^& Offline WinPE, huy Update loi treo)     ^|
+echo   ^|   [5] Mang, Wi-Fi Pass ^& DNS   (Xem mat khau Wi-Fi da luu, Ping, doi DNS, Reset mang)        ^|
+echo   ^|   [6] Ban quyen ^& Key BIOS OEM (Doc Key trong BIOS, check trang thai Win/Office, nhap Key)   ^|
+echo   ^|   [7] Don rac sau ^& Sua loi vat (Temp, WinUpdate, kẹt may in Spooler, treo Explorer)          ^|
+echo   ^|   [8] Tien ich Tho ^& Cuu ho    (Bypass Win11 OOBE, soi BSOD Minidump, mo nhanh app he thong) ^|
+echo   ^|   [9] Xuat Bao Cao may (.txt)  (Luu thong tin phan cung, pin, key ra file de gui khach)      ^|
+echo   ^|                                                                                              ^|
+echo   +----------------------------------------------------------------------------------------------+
+echo   ^|   [R] Quet lai o Windows/Moi truong           ^|           [0] Thoat chuong trinh             ^|
+echo   +==============================================================================================+
+echo.
+set "choice="
+set /p "choice=  >> Nhap lua chon cua ban (0-9, R): "
+set "choice=%choice:"=%"
+
+if "%choice%"=="1" goto SYSINFO
+if "%choice%"=="2" goto DISKCHECK
+if "%choice%"=="3" goto FIXBOOT
+if "%choice%"=="4" goto REPAIRWIN
+if "%choice%"=="5" goto NETCHECK
+if "%choice%"=="6" goto WINKEY
+if "%choice%"=="7" goto CLEANUP
+if "%choice%"=="8" goto TOOLBOX
+if "%choice%"=="9" goto EXPORT_REPORT
+if /i "%choice%"=="R" goto INIT
+if "%choice%"=="0" exit /b
+goto MENU
+
+:: ============================================================================
+:: [1] CAU HINH PHAN CUNG & PIN LAPTOP
+:: ============================================================================
+:SYSINFO
+cls
+echo   === THONG TIN PHAN CUNG, HE THONG ^& PIN ===
+echo.
+if "%HAS_PS%"=="1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$cs = Get-CimInstance Win32_ComputerSystem; $bios = Get-CimInstance Win32_BIOS; $bb = Get-CimInstance Win32_BaseBoard;" ^
+    "Write-Host '  [MAY TINH & MAINBOARD]';" ^
+    "Write-Host ('  - Hang / Model : {0} - {1}' -f $cs.Manufacturer, $cs.Model);" ^
+    "Write-Host ('  - Mainboard    : {0} {1}' -f $bb.Manufacturer, $bb.Product);" ^
+    "Write-Host ('  - Serial (S/N) : {0}  |  BIOS: {1}' -f $bios.SerialNumber, $bios.SMBIOSBIOSVersion);" ^
+    "if (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT')) {" ^
+    "  $os = Get-CimInstance Win32_OperatingSystem;" ^
+    "  Write-Host ('  - He dieu hanh : {0} (Build {1}, {2})' -f $os.Caption, $os.BuildNumber, $os.OSArchitecture);" ^
+    "}" ^
+    "Write-Host ''; Write-Host '  [CPU]';" ^
+    "Get-CimInstance Win32_Processor | ForEach-Object { Write-Host ('  - {0} ({1} Nhan / {2} Luong, Max {3} MHz)' -f $_.Name.Trim(), $_.NumberOfCores, $_.NumberOfLogicalProcessors, $_.MaxClockSpeed) };" ^
+    "Write-Host ''; Write-Host '  [RAM - BO NHO TRONG]';" ^
+    "$totRam = 0;" ^
+    "Get-CimInstance Win32_PhysicalMemory | ForEach-Object { $gb = $_.Capacity / 1GB; $totRam += $gb; Write-Host ('  - Khe {0}: {1:N0} GB | {2} MHz | {3} ({4})' -f $_.DeviceLocator, $gb, $_.ConfiguredClockSpeed, $_.Manufacturer, $_.PartNumber) };" ^
+    "Write-Host ('  => Tong dung luong RAM: {0:N0} GB' -f $totRam);" ^
+    "Write-Host ''; Write-Host '  [CARD MAN HINH - VGA]';" ^
+    "Get-CimInstance Win32_VideoController | ForEach-Object { Write-Host ('  - {0} (Driver: {1})' -f $_.Name, $_.DriverVersion) };" ^
+    "try {" ^
+    "  $bat = Get-CimInstance Win32_Battery -ErrorAction Stop;" ^
+    "  if ($bat) {" ^
+    "    Write-Host ''; Write-Host '  [PIN LAPTOP]';" ^
+    "    Write-Host ('  - Trang thai: Muc pin hien tai {0}%%' -f $bat.EstimatedChargeRemaining);" ^
+    "    $des = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop | Select-Object -First 1).DesignedCapacity;" ^
+    "    $full = (Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop | Select-Object -First 1).FullChargedCapacity;" ^
+    "    if ($des -gt 0 -and $full -gt 0) {" ^
+    "      $health = [math]::Round(($full / $des) * 100, 1); if ($health -gt 100) { $health = 100 }; $wear = [math]::Round(100 - $health, 1);" ^
+    "      Write-Host ('  - Thiet ke  : {0} mWh  |  Sac day hien tai: {1} mWh' -f $des, $full);" ^
+    "      Write-Host ('  => Suc khoe Pin: {0}%%  (Da chai: {1}%%)' -f $health, $wear);" ^
+    "    }" ^
+    "  }" ^
+    "} catch {}"
+    goto SYSINFO_DONE
+)
+
+if "%HAS_WMIC%"=="1" (
+    wmic computersystem get manufacturer,model
+    wmic bios get serialnumber,smbiosbiosversion
+    wmic cpu get name,numberofcores,numberoflogicalprocessors
+    wmic memorychip get devicelocator,capacity,speed,manufacturer,partnumber
+    wmic path win32_videocontroller get name,driverversion
+    goto SYSINFO_DONE
+)
+
+systeminfo | findstr /i "OS Name System Manufacturer Model Processor Total Physical Memory"
+
+:SYSINFO_DONE
+echo.
+pause
+goto MENU
+
+:: ============================================================================
+:: [2] O CUNG, SMART, PHAN VUNG & BITLOCKER
+:: ============================================================================
+:DISKCHECK
+cls
+echo   === O CUNG, PHAN VUNG, CHUAN GPT/MBR ^& BITLOCKER ===
+echo.
+if "%HAS_PS%"=="1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "Write-Host '  [O CUNG VAT LY]';" ^
+    "try {" ^
+    "  Get-Disk -ErrorAction Stop | Sort-Object Number | ForEach-Object {" ^
+    "    $sz = [math]::Round($_.Size / 1GB, 1);" ^
+    "    Write-Host ('  - Disk {0}: {1} | {2} GB | Chuan: {3} | Bus: {4} | Trang thai: {5}' -f $_.Number, $_.FriendlyName, $sz, $_.PartitionStyle, $_.BusType, $_.HealthStatus);" ^
+    "  }" ^
+    "} catch {" ^
+    "  Get-CimInstance Win32_DiskDrive | Sort-Object Index | ForEach-Object {" ^
+    "    $sz = [math]::Round($_.Size / 1GB, 1);" ^
+    "    Write-Host ('  - Disk {0}: {1} | {2} GB | {3} | SMART: {4}' -f $_.Index, $_.Model, $sz, $_.InterfaceType, $_.Status);" ^
+    "  }" ^
+    "}" ^
+    "Write-Host ''; Write-Host '  [CAC PHAN VUNG HIEN CO]';" ^
+    "Get-CimInstance Win32_LogicalDisk | Where-Object {$_.DriveType -in 2,3} | ForEach-Object {" ^
+    "  $tot = [math]::Round($_.Size / 1GB, 1); $free = [math]::Round($_.FreeSpace / 1GB, 1);" ^
+    "  Write-Host ('  - O {0,-3} [{1,-14}] | {2,-5} | Tong: {3,6} GB | Trong: {4,6} GB' -f $_.DeviceID, $_.VolumeName, $_.FileSystem, $tot, $free);" ^
+    "}"
+) else if "%HAS_WMIC%"=="1" (
+    wmic diskdrive get index,model,size,interfacetype,status
+    wmic logicaldisk get deviceid,volumename,filesystem,size,freespace
+)
+
+echo.
+echo   [TRANG THAI BITLOCKER (Neu may co ma hoa o dia)]
+where manage-bde >nul 2>&1
+if not errorlevel 1 (
+    manage-bde -status 2>nul | findstr /i "Volume Size Conversion Lock Protection"
+) else (
+    echo   (Cong cu manage-bde khong co san trong ban WinPE nay)
+)
+
+echo.
+echo   ----------------------------------------------------------------------------------------------
+echo   [1] Mo Diskpart     [2] Mo khoa BitLocker (Key 48 so)     [3] Tat/Giai ma BitLocker
+echo   [4] Quet loi o dia (CHKDSK /f)                            [0] Quay lai Menu
+echo   ----------------------------------------------------------------------------------------------
+set "dchoice="
+set /p "dchoice=  >> Chon thao tac (0-4): "
+if "%dchoice%"=="1" ( cls & diskpart & goto DISKCHECK )
+if "%dchoice%"=="2" goto BDE_UNLOCK
+if "%dchoice%"=="3" goto BDE_OFF
+if "%dchoice%"=="4" goto CHKDSK_RUN
+goto MENU
+
+:BDE_UNLOCK
+echo.
+set "bdrv="
+set /p "bdrv=  >> Nhap ky tu o bi khoa BitLocker (vd C hoac D): "
+if "%bdrv%"=="" goto DISKCHECK
+set "bdrv=%bdrv:~0,1%"
+set "rkey="
+set /p "rkey=  >> Nhap ma Recovery Key 48 so (co dau gach ngang): "
+if "%rkey%"=="" goto DISKCHECK
+manage-bde -unlock %bdrv%: -RecoveryPassword %rkey%
+pause
+goto DISKCHECK
+
+:BDE_OFF
+echo.
+set "bdrv="
+set /p "bdrv=  >> Nhap ky tu o muon Tat / Giai ma BitLocker (vd C hoac D): "
+if "%bdrv%"=="" goto DISKCHECK
+set "bdrv=%bdrv:~0,1%"
+echo   [*] Dang ra lenh giai ma BitLocker cho o %bdrv%: ...
+manage-bde -off %bdrv%:
+echo   [i] Qua trinh giai ma dang chay ngam. Vao lai muc [2] de xem phan tram giai ma.
+pause
+goto DISKCHECK
+
+:CHKDSK_RUN
+echo.
+set "cdrv="
+set /p "cdrv=  >> Nhap ky tu o muon kiem tra & sua loi (vd D): "
+if "%cdrv%"=="" goto DISKCHECK
+set "cdrv=%cdrv:~0,1%"
+chkdsk %cdrv%: /f
+pause
+goto DISKCHECK
+
+:: ============================================================================
+:: [3] CUU HO BOOT WINDOWS (UEFI & LEGACY MBR)
+:: ============================================================================
+:FIXBOOT
+cls
+echo   === CUU HO BOOT WINDOWS (CHUAN BOOT HIEN TAI: %BOOT_MODE%) ===
+echo.
+echo   [i] O Windows phat hien duoc: %ALL_WINS% (Mac dinh: %WIN_DRV%)
+echo.
+echo   [1] Sua loi Boot UEFI (GPT) - Tu dong gan ky tu phan vung EFI ^& nap Boot
+echo   [2] Sua loi Boot Legacy (MBR) - FixMBR / FixBoot / RebuildBCD
+echo   [3] Bat Menu chon F8 khi khoi dong (Legacy Boot Menu cho Win 10/11)
+echo   [4] Kiem tra nhanh Secure Boot ^& TPM 2.0 (Chuan Windows 11)
+echo   [0] Quay lai
+echo.
+set "bchoice="
+set /p "bchoice=  >> Chon chuc nang (0-4): "
+if "%bchoice%"=="1" goto FIX_UEFI
+if "%bchoice%"=="2" goto FIX_MBR
+if "%bchoice%"=="3" goto FIX_F8
+if "%bchoice%"=="4" goto CHECK_WIN11
+goto MENU
+
+:FIX_UEFI
+cls
+echo   === SUA BOOT UEFI (GPT) TU DONG ===
+echo.
+echo list vol > "%TEMP%\lv_fixboot.txt"
+diskpart /s "%TEMP%\lv_fixboot.txt"
+del "%TEMP%\lv_fixboot.txt" >nul 2>&1
+echo.
+echo   ----------------------------------------------------------------------------------------------
+set "wdrv="
+set /p "wdrv=  >> 1. Nhap ky tu o chua WINDOWS [Enter de chon %WIN_DRV%]: "
+if "%wdrv%"=="" set "wdrv=%WIN_DRV%"
+set "wdrv=%wdrv:~0,1%"
+if not exist "%wdrv%:\Windows\System32\winload.efi" (
+    if not exist "%wdrv%:\Windows\explorer.exe" (
+        echo   [X] Khong tim thay Windows tai o %wdrv%:\ ! Vui long kiem tra lai.
+        pause
+        goto FIXBOOT
+    )
+)
+
+echo.
+echo   [?] Nhin bang Volume ben tren, tim phan vung FAT32 dung luong ~100MB - 500MB (EFI System):
+echo       - Neu phan vung EFI DA CO ky tu o dia (vd S), nhap ky tu do (vd: S).
+echo       - Neu phan vung EFI CHUA CO ky tu, nhap SO VOLUME (vd: 2 hoac 3) de tool tu gan!
+echo.
+set "efi_input="
+set /p "efi_input=  >> 2. Nhap KY TU O DIA (vd S) hoac SO VOLUME (vd 3) cua phan vung EFI: "
+if "%efi_input%"=="" goto FIXBOOT
+
+:: Kiem tra xem nguoi dung nhap So Volume (0-99) hay Ky tu o dia
+set "IS_NUM=0"
+echo %efi_input%| findstr /r "^[0-9][0-9]*$" >nul && set "IS_NUM=1"
+
+if "%IS_NUM%"=="1" (
+    set "FREE_LTR="
+    for %%L in (S T U V W Z) do (
+        if not defined FREE_LTR (
+            if not exist "%%L:\" set "FREE_LTR=%%L"
+        )
+    )
+    if not defined FREE_LTR (
+        echo   [X] Khong tim thay ky tu o dia trong [S-Z] de gan tam!
+        pause
+        goto FIXBOOT
+    )
+    call :RUN_UEFI_AUTO %wdrv% %efi_input% %%FREE_LTR%%
+    goto FIXBOOT
+) else (
+    set "efidrv=%efi_input:~0,1%"
+    echo.
+    echo   [*] Dang nap boot UEFI tu %wdrv%:\Windows vao %efidrv%: ...
+    bcdboot %wdrv%:\Windows /s %efidrv%: /f UEFI
+    echo.
+    pause
+    goto FIXBOOT
+)
+
+:RUN_UEFI_AUTO
+set "P_WDRV=%~1"
+set "P_VOL=%~2"
+set "P_LTR=%~3"
+echo.
+echo   [*] Dang gan ky tu tam %P_LTR%: cho Volume %P_VOL%...
+(
+    echo select volume %P_VOL%
+    echo assign letter=%P_LTR%
+) > "%TEMP%\dp_assign.txt"
+diskpart /s "%TEMP%\dp_assign.txt" >nul
+del "%TEMP%\dp_assign.txt" >nul 2>&1
+
+if not exist "%P_LTR%:\" (
+    echo   [X] Gan ky tu cho Volume %P_VOL% that bai! Kiem tra lai so Volume.
+    pause
+    exit /b
+)
+
+echo   [*] Dang nap Boot UEFI: bcdboot %P_WDRV%:\Windows /s %P_LTR%: /f UEFI
+bcdboot %P_WDRV%:\Windows /s %P_LTR%: /f UEFI
+
+echo   [*] Dang go ky tu tam %P_LTR%: de giu sach o dia...
+(
+    echo select volume %P_VOL%
+    echo remove letter=%P_LTR%
+) > "%TEMP%\dp_rem.txt"
+diskpart /s "%TEMP%\dp_rem.txt" >nul
+del "%TEMP%\dp_rem.txt" >nul 2>&1
+echo   [OK] Hoan tat!
+pause
+exit /b
+
+:FIX_MBR
+cls
+echo   === SUA BOOT LEGACY (MBR) ===
+echo.
+set "wdrv="
+set /p "wdrv=  >> Nhap ky tu o chua WINDOWS [Enter de chon %WIN_DRV%]: "
+if "%wdrv%"=="" set "wdrv=%WIN_DRV%"
+set "wdrv=%wdrv:~0,1%"
+echo.
+echo   [*] Dang nap lai Boot Sector ^& MBR cho o %wdrv%: ...
+where bootsect >nul 2>&1 && bootsect /nt60 %wdrv%: /mbr
+where bcdboot >nul 2>&1 && bcdboot %wdrv%:\Windows /s %wdrv%: /f BIOS
+where bootrec >nul 2>&1 && (
+    bootrec /fixmbr
+    bootrec /fixboot
+    bootrec /scanos
+    bootrec /rebuildbcd
+)
+echo.
+pause
+goto FIXBOOT
+
+:FIX_F8
+echo.
+if "%IS_WINPE%"=="1" (
+    echo   [!] Trong WinPE, lenh bcdedit can chi ro duong dan file BCD tren o cung.
+    set "bcdpath="
+    set /p "bcdpath=  >> Nhap duong dan file BCD (vd C:\Boot\BCD), bo trong de huy: "
+    if "%bcdpath%"=="" goto FIXBOOT
+    bcdedit /store "%bcdpath%" /set {default} bootmenupolicy legacy
+) else (
+    bcdedit /set {default} bootmenupolicy legacy
+)
+echo   [OK] Da bat che do phim F8 khi khoi dong.
+pause
+goto FIXBOOT
+
+:CHECK_WIN11
+echo.
+if "%IS_WINPE%"=="1" (
+    echo   [i] Kiem tra Secure Boot ^& TPM chinh xac nhat khi chay tren Windows that.
+)
+if "%HAS_PS%"=="1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "try { $sb = Confirm-SecureBootUEFI; Write-Host ('  - Secure Boot : ' + $sb) } catch { Write-Host '  - Secure Boot : Khong ho tro / Dang chay Legacy BIOS' };" ^
+    "try { $tpm = Get-Tpm; Write-Host ('  - TPM Present : ' + $tpm.TpmPresent + ' | Ready: ' + $tpm.TpmReady) } catch { Write-Host '  - TPM         : Khong tim thay hoac da tat trong BIOS' }"
+)
+echo.
+pause
+goto FIXBOOT
+
+:: ============================================================================
+:: [4] SUA LOI WINDOWS (ONLINE & OFFLINE WINPE)
+:: ============================================================================
+:REPAIRWIN
+cls
+if "%IS_WINPE%"=="1" goto REPAIR_OFFLINE
+
+echo   === SUA LOI FILE HE THONG (CHAY TRUC TIEP TREN WINDOWS) ===
+echo.
+echo   [1] Quet ^& Sua loi Windows toan dien (DISM RestoreHealth + SFC /scannow)
+echo   [2] Sua loi Windows Update bi ket (Reset Service + Xoa cache Update)
+echo   [3] Hen lich quet sua loi he thong tap tin khi khoi dong lai (CHKDSK %SystemDrive% /f)
+echo   [0] Quay lai
+echo.
+set "rchoice="
+set /p "rchoice=  >> Chon (0-3): "
+if "%rchoice%"=="1" (
+    echo.
+    DISM /Online /Cleanup-Image /RestoreHealth
+    sfc /scannow
+    pause
+    goto REPAIRWIN
+)
+if "%rchoice%"=="2" goto FIX_WINUPDATE
+if "%rchoice%"=="3" (
+    echo Y | chkdsk %SystemDrive% /f
+    echo   [OK] Se tu dong quet o %SystemDrive% o lan khoi dong lai tiep theo!
+    pause
+    goto REPAIRWIN
+)
+goto MENU
+
+:FIX_WINUPDATE
+echo.
+echo   [*] Dang dung cac dich vu Windows Update...
+net stop wuauserv /y >nul 2>&1
+net stop bits /y >nul 2>&1
+net stop cryptsvc /y >nul 2>&1
+net stop msiserver /y >nul 2>&1
+echo   [*] Dang don dep thu muc SoftwareDistribution ^& catroot2...
+if exist "%windir%\SoftwareDistribution" ren "%windir%\SoftwareDistribution" "SoftwareDistribution.bak_%RANDOM%" >nul 2>&1
+if exist "%windir%\System32\catroot2" ren "%windir%\System32\catroot2" "catroot2.bak_%RANDOM%" >nul 2>&1
+echo   [*] Dang khoi dong lai dich vu...
+net start wuauserv >nul 2>&1
+net start bits >nul 2>&1
+net start cryptsvc >nul 2>&1
+net start msiserver >nul 2>&1
+echo   [OK] Da reset he thong Windows Update! Hay thu kiem tra cap nhat lai.
+pause
+goto REPAIRWIN
+
+:REPAIR_OFFLINE
+echo   === SUA LOI WINDOWS OFFLINE (CHE DO WINPE / ANHDV BOOT) ===
+echo.
+echo   [i] O Windows phat hien: %ALL_WINS% (Mac dinh: %WIN_DRV%)
+echo.
+echo   [1] Offline SFC /scannow (Quet sua file he thong Windows bi hong)
+echo   [2] Huy ban Update loi gay treo may / man hinh xanh (DISM RevertPendingActions)
+echo   [3] Offline DISM RestoreHealth (Tu nguon file install.wim / install.esd)
+echo   [0] Quay lai
+echo.
+set "rochoice="
+set /p "rochoice=  >> Chon (0-3): "
+if "%rochoice%"=="0" goto MENU
+if "%rochoice%"=="" goto MENU
+
+set "wdrv="
+set /p "wdrv=  >> Nhap ky tu o chua WINDOWS can sua [Enter de chon %WIN_DRV%]: "
+if "%wdrv%"=="" set "wdrv=%WIN_DRV%"
+set "wdrv=%wdrv:~0,1%"
+if not exist "%wdrv%:\Windows\System32" (
+    echo   [X] Khong tim thay thu muc Windows tai o %wdrv%:\!
+    pause
+    goto REPAIR_OFFLINE
+)
+
+if "%rochoice%"=="1" (
+    echo.
+    echo   [*] Dang chay Offline SFC tren o %wdrv%: ...
+    sfc /scannow /offbootdir=%wdrv%:\ /offwindir=%wdrv%:\Windows
+    pause
+    goto REPAIR_OFFLINE
+)
+if "%rochoice%"=="2" (
+    echo.
+    echo   [*] Dang go bo cac goi Update dang cho xu ly (Pending Actions) tren o %wdrv%: ...
+    dism /Image:%wdrv%:\ /Cleanup-Image /RevertPendingActions
+    echo.
+    pause
+    goto REPAIR_OFFLINE
+)
+if "%rochoice%"=="3" (
+    echo.
+    set "wimpath="
+    set /p "wimpath=  >> Nhap duong dan file install.wim hoac install.esd (vd E:\sources\install.wim): "
+    if "%wimpath%"=="" goto REPAIR_OFFLINE
+    set "wimidx="
+    set /p "wimidx=  >> Nhap Index ban Win (thuong la 1 cho Home/Pro, Enter mac dinh 1): "
+    if "%wimidx%"=="" set "wimidx=1"
+    dism /Image:%wdrv%:\ /Cleanup-Image /RestoreHealth /Source:"%wimpath%:%wimidx%" /LimitAccess
+    pause
+    goto REPAIR_OFFLINE
+)
+goto REPAIR_OFFLINE
+
+:: ============================================================================
+:: [5] MANG, XEM MAT KHAU WI-FI, DOI DNS & RESET MANG
+:: ============================================================================
+:NETCHECK
+cls
+echo   === KIEM TRA MANG, WI-FI PASSWORD ^& DNS ===
+echo.
+if "%HAS_PS%"=="1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object {$_.IPv4Address} | ForEach-Object {" ^
+    "  Write-Host ('  - Card mang : {0}' -f $_.InterfaceAlias);" ^
+    "  Write-Host ('    IPv4      : {0}  |  Gateway: {1}  |  DNS: {2}' -f $_.IPv4Address.IPAddress, $_.IPv4DefaultGateway.NextHop, ($_.DNSServer.ServerAddresses -join ', '));" ^
+    "}"
+) else (
+    ipconfig | findstr /i "adapter IPv4 Subnet Default"
+)
+echo.
+echo   --- Kiem tra ket noi Internet (Ping) ---
+ping -n 2 1.1.1.1 | findstr /i "TTL= Request timed out unreachable"
+ping -n 2 google.com | findstr /i "TTL= Ping request could not find Request timed out"
+echo.
+echo   ----------------------------------------------------------------------------------------------
+echo   [1] Xem tat ca MAT KHAU WI-FI da luu tren may     [2] Reset mang toan dien (DNS/IP/Winsock)
+echo   [3] Doi nhanh DNS (Cloudflare / Google / DHCP)      [0] Quay lai
+echo   ----------------------------------------------------------------------------------------------
+set "nchoice="
+set /p "nchoice=  >> Chon (0-3): "
+if "%nchoice%"=="1" goto WIFI_PASS
+if "%nchoice%"=="2" goto NET_RESET
+if "%nchoice%"=="3" goto DNS_SWITCH
+goto MENU
+
+:WIFI_PASS
+cls
+echo   === DANH SACH MAT KHAU WI-FI DA LUU ===
+echo.
+if "%IS_WINPE%"=="1" (
+    echo   [!] Tinh nang nay chi doc duoc profile Wi-Fi luu trong Windows dang chay.
+    pause
+    goto NETCHECK
+)
+if "%HAS_PS%"=="1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$out = netsh wlan show profiles 2>$null;" ^
+    "if (-not $out) { Write-Host '  [!] May khong co card Wi-Fi hoac dich vu WLAN chua bat.'; exit };" ^
+    "$profiles = $out | Select-String ':\s+(.+)$' | ForEach-Object { $_.Matches.Groups[1].Value.Trim() } | Where-Object { $_ -ne '' };" ^
+    "foreach ($p in $profiles) {" ^
+    "  $detail = netsh wlan show profile name=\"$p\" key=clear 2>$null;" ^
+    "  $passLine = $detail | Select-String '(Key Content|Noi dung khoa)\s*:\s*(.+)$';" ^
+    "  $pass = if ($passLine) { $passLine.Matches.Groups[2].Value.Trim() } else { '(Khong co mat khau / Open)' };" ^
+    "  Write-Host ('  - Wi-Fi: {0,-28}  |  Mat khau: {1}' -f $p, $pass);" ^
+    "}"
+) else (
+    netsh wlan show profiles
+)
+echo.
+pause
+goto NETCHECK
+
+:NET_RESET
+echo.
+echo   [*] Dang xoa cache DNS, reset IP, Winsock ^& xoa Proxy...
+ipconfig /flushdns
+ipconfig /release >nul 2>&1
+ipconfig /renew >nul 2>&1
+netsh winsock reset
+netsh int ip reset
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v ProxyEnable /t REG_DWORD /d 0 /f >nul 2>&1
+echo   [OK] Da reset mang toan dien! (Mot so thay doi Winsock can khoi dong lai may).
+pause
+goto NETCHECK
+
+:DNS_SWITCH
+echo.
+echo   [1] Dat DNS Cloudflare (1.1.1.1 / 1.0.0.1)
+echo   [2] Dat DNS Google     (8.8.8.8 / 8.8.4.4)
+echo   [3] Tra ve DNS Tu dong (DHCP)
+echo   [0] Huy
+set "dnsopt="
+set /p "dnsopt=  >> Chon (0-3): "
+if "%dnsopt%"=="0" goto NETCHECK
+if "%dnsopt%"=="" goto NETCHECK
+
+if "%HAS_PS%"=="1" (
+    if "%dnsopt%"=="1" powershell -NoProfile -Command "Get-NetAdapter | Where-Object Status -eq 'Up' | Set-DnsClientServerAddress -ServerAddresses ('1.1.1.1','1.0.0.1')"
+    if "%dnsopt%"=="2" powershell -NoProfile -Command "Get-NetAdapter | Where-Object Status -eq 'Up' | Set-DnsClientServerAddress -ServerAddresses ('8.8.8.8','8.8.4.4')"
+    if "%dnsopt%"=="3" powershell -NoProfile -Command "Get-NetAdapter | Where-Object Status -eq 'Up' | Set-DnsClientServerAddress -ResetServerAddresses"
+    ipconfig /flushdns >nul
+    echo   [OK] Da cap nhat DNS cho cac card mang dang ket noi!
+) else (
+    echo   [!] Can PowerShell de tu dong nhan dien card mang dang ket noi.
+)
+pause
+goto NETCHECK
+
+:: ============================================================================
+:: [6] BAN QUYEN WINDOWS, OFFICE & KEY BIOS OEM
+:: ============================================================================
+:WINKEY
+cls
+echo   === BAN QUYEN WINDOWS, OFFICE ^& KEY OEM TRONG BIOS ===
+echo.
+echo   [1] KEY BAN QUYEN GOC LUU TRONG BIOS (ACPI MSDM):
+if "%HAS_PS%"=="1" (
+    powershell -NoProfile -Command "$k = (Get-CimInstance SoftwareLicensingService -ErrorAction SilentlyContinue).OA3xOriginalProductKey; if ($k) { Write-Host ('      => ' + $k) } else { Write-Host '      => (May khong co Key OEM nap san trong BIOS)' }"
+) else if "%HAS_WMIC%"=="1" (
+    wmic path softwarelicensingservice get OA3xOriginalProductKey
+)
+
+if "%IS_WINPE%"=="1" (
+    echo.
+    echo   [i] Dang o WinPE nen khong kiem tra duoc trang thai kich hoat truc tuyen.
+    pause
+    goto MENU
+)
+
+echo.
+echo   [2] TRANG THAI BAN QUYEN WINDOWS HIEN TAI:
+cscript //nologo "%windir%\system32\slmgr.vbs" /dli 2>nul
+cscript //nologo "%windir%\system32\slmgr.vbs" /xpr 2>nul
+
+echo.
+echo   [3] TRANG THAI BAN QUYEN OFFICE (Neu co cai dat):
+set "OSPP_FOUND=0"
+for %%p in (
+    "%ProgramFiles%\Microsoft Office\Office16\OSPP.VBS"
+    "%ProgramFiles(x86)%\Microsoft Office\Office16\OSPP.VBS"
+    "%ProgramFiles%\Microsoft Office\Office15\OSPP.VBS"
+    "%ProgramFiles(x86)%\Microsoft Office\Office15\OSPP.VBS"
+) do (
+    if exist %%p (
+        set "OSPP_FOUND=1"
+        cscript //nologo %%p /dstatus | findstr /i "PRODUCT NAME LICENSE STATUS ERROR DESCRIPTION Last 5"
+    )
+)
+if "%OSPP_FOUND%"=="0" echo       (Khong tim thay Office ban quyen truyen thong / hoac dung ban Store)
+
+echo.
+echo   ----------------------------------------------------------------------------------------------
+echo   [1] Nhap Key ban quyen Windows moi (/ipk)      [2] Kich hoat Windows Online (/ato)
+echo   [0] Quay lai
+set "kchoice="
+set /p "kchoice=  >> Chon (0-2): "
+if "%kchoice%"=="1" (
+    set "newkey="
+    set /p "newkey=  >> Nhap Key 25 ky tu (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX): "
+    if not "%newkey%"=="" (
+        cscript //nologo "%windir%\system32\slmgr.vbs" /ipk %newkey%
+        cscript //nologo "%windir%\system32\slmgr.vbs" /ato
+    )
+    pause
+    goto WINKEY
+)
+if "%kchoice%"=="2" (
+    cscript //nologo "%windir%\system32\slmgr.vbs" /ato
+    pause
+    goto WINKEY
+)
+goto MENU
+
+:: ============================================================================
+:: [7] DON RAC SAU & SUA LOI VAT NHANH
+:: ============================================================================
+:CLEANUP
+cls
+if "%IS_WINPE%"=="1" goto CLEANUP_WINPE
+
+echo   === DON RAC HE THONG ^& SUA LOI VAT (WINDOWS) ===
+echo.
+echo   [1] Don rac TOAN DIEN (Temp, WinTemp, Prefetch, Cache Update, Thung rac, DNS)
+echo   [2] Sua loi may in bi ket hang doi (Reset Print Spooler)
+echo   [3] Khoi dong lai Windows Explorer (Fix treo Taskbar / Start Menu)
+echo   [4] Mo Disk Cleanup chuan cua Windows (cleanmgr)
+echo   [0] Quay lai
+echo.
+set "cchoice="
+set /p "cchoice=  >> Chon (0-4): "
+if "%cchoice%"=="1" (
+    echo.
+    echo   [*] Dang xoa file tam User ^& System Temp...
+    del /s /f /q "%TEMP%\*.*" >nul 2>&1
+    for /d %%d in ("%TEMP%\*") do rd /s /q "%%d" >nul 2>&1
+    del /s /f /q "%windir%\Temp\*.*" >nul 2>&1
+    for /d %%d in ("%windir%\Temp\*") do rd /s /q "%%d" >nul 2>&1
+    echo   [*] Dang xoa Prefetch ^& Cache Delivery Optimization...
+    del /s /f /q "%windir%\Prefetch\*.*" >nul 2>&1
+    del /s /f /q "%windir%\SoftwareDistribution\Download\*.*" >nul 2>&1
+    echo   [*] Dang don Thung rac ^& DNS Cache...
+    if "%HAS_PS%"=="1" powershell -NoProfile -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue" >nul 2>&1
+    ipconfig /flushdns >nul 2>&1
+    echo   [OK] Da don dep sach se!
+    pause
+    goto CLEANUP
+)
+if "%cchoice%"=="2" (
+    echo.
+    echo   [*] Dang xoa hang doi in bi ket...
+    net stop spooler >nul 2>&1
+    del /f /q "%windir%\System32\spool\PRINTERS\*.*" >nul 2>&1
+    net start spooler >nul 2>&1
+    echo   [OK] Da reset Print Spooler! Hay thu in lai.
+    pause
+    goto CLEANUP
+)
+if "%cchoice%"=="3" (
+    taskkill /f /im explorer.exe >nul 2>&1
+    start explorer.exe
+    echo   [OK] Da khoi dong lai Explorer!
+    pause
+    goto CLEANUP
+)
+if "%cchoice%"=="4" (
+    start cleanmgr
+    goto CLEANUP
+)
+goto MENU
+
+:CLEANUP_WINPE
+echo   === DON RAC CHO WINDOWS TU ANHDV BOOT / WINPE ===
+echo.
+set "wdrv="
+set /p "wdrv=  >> Nhap ky tu o chua WINDOWS can don rac [Enter de chon %WIN_DRV%]: "
+if "%wdrv%"=="" set "wdrv=%WIN_DRV%"
+set "wdrv=%wdrv:~0,1%"
+if not exist "%wdrv%:\Windows" (
+    echo   [X] Khong tim thay Windows tai o %wdrv%:\!
+    pause
+    goto MENU
+)
+echo   [*] Dang don file rac tren o %wdrv%: (Khong dong cham du lieu khach)...
+del /s /f /q "%wdrv%:\Windows\Temp\*.*" >nul 2>&1
+for /d %%d in ("%wdrv%:\Windows\Temp\*") do rd /s /q "%%d" >nul 2>&1
+del /s /f /q "%wdrv%:\Windows\SoftwareDistribution\Download\*.*" >nul 2>&1
+for /d %%u in ("%wdrv%:\Users\*") do (
+    if exist "%%u\AppData\Local\Temp" (
+        del /s /f /q "%%u\AppData\Local\Temp\*.*" >nul 2>&1
+    )
+)
+echo   [OK] Da don sach Temp va Cache Update tren o %wdrv%:!
+pause
+goto MENU
+
+:: ============================================================================
+:: [8] TIEN ICH THO & CUU HO NHANH
+:: ============================================================================
+:TOOLBOX
+cls
+echo   === BO TIEN ICH NHANH CHO KY THUAT VIEN ===
+echo.
+echo   [1] Bypass bat buoc nhap Microsoft Account Win 11 (BypassNRO - Ca Online ^& WinPE)
+echo   [2] Soi loi Man hinh xanh gan nhat (BSOD Minidump) ^& Lich su sap nguon bat thuong
+echo   [3] Mo nhanh: Device Manager / Disk Mgmt / Services / Network / Regedit
+echo   [4] Mo cua so CMD moi hoac Task Manager
+echo   [0] Quay lai
+echo.
+set "tchoice="
+set /p "tchoice=  >> Chon (0-4): "
+if "%tchoice%"=="1" goto BYPASS_WIN11
+if "%tchoice%"=="2" goto CHECK_BSOD
+if "%tchoice%"=="3" goto QUICK_MSC
+if "%tchoice%"=="4" (
+    start cmd
+    start taskmgr
+    goto TOOLBOX
+)
+goto MENU
+
+:BYPASS_WIN11
+echo.
+if "%IS_WINPE%"=="0" (
+    reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f
+    echo   [OK] Da bat BypassNRO! Khi cai Win 11 se co nut "I don't have internet".
+    pause
+    goto TOOLBOX
+) else (
+    set "wdrv="
+    set /p "wdrv=  >> Nhap ky tu o Windows can bat BypassNRO [Enter de chon %WIN_DRV%]: "
+    if "%wdrv%"=="" set "wdrv=%WIN_DRV%"
+    set "wdrv=%wdrv:~0,1%"
+    if not exist "%wdrv%:\Windows\System32\config\SOFTWARE" (
+        echo   [X] Khong tim thay Registry SOFTWARE tai %wdrv%:!
+        pause
+        goto TOOLBOX
+    )
+    reg load HKLM\OFFLINE_SOFT "%wdrv%:\Windows\System32\config\SOFTWARE"
+    reg add "HKLM\OFFLINE_SOFT\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f
+    reg unload HKLM\OFFLINE_SOFT
+    echo   [OK] Da nap BypassNRO Offline vao o %wdrv%: thanh cong!
+    pause
+    goto TOOLBOX
+)
+
+:CHECK_BSOD
+cls
+echo   === KIEM TRA FILE DUMP MAN HINH XANH (BSOD) ===
+echo.
+set "chkdrv=%WIN_DRV%"
+if "%chkdrv%"=="NONE" set "chkdrv=C"
+if exist "%chkdrv%:\Windows\Minidump\*.dmp" (
+    echo   [!] Phat hien cac file Minidump BSOD gan day trong %chkdrv%:\Windows\Minidump:
+    dir /b /o-d "%chkdrv%:\Windows\Minidump\*.dmp"
+) else (
+    echo   [OK] Khong co file Minidump man hinh xanh nao trong %chkdrv%:\Windows\Minidump.
+)
+if "%IS_WINPE%"=="0" if "%HAS_PS%"=="1" (
+    echo.
+    echo   --- 5 su kien tat may dot ngot / loi he thong gan nhat (Kernel-Power 41 / BugCheck) ---
+    powershell -NoProfile -Command "Get-WinEvent -FilterHashtable @{LogName='System'; Id=41,1001} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-Table TimeCreated, Id, Message -Wrap"
+)
+pause
+goto TOOLBOX
+
+:QUICK_MSC
+echo.
+echo   [1] Device Manager (devmgmt.msc)     [2] Disk Management (diskmgmt.msc)
+echo   [3] Services (services.msc)          [4] Network Connections (ncpa.cpl)
+echo   [5] Registry Editor (regedit)        [6] DirectX Diag (dxdiag)
+echo   [0] Quay lai
+set "qopt="
+set /p "qopt=  >> Chon (0-6): "
+if "%qopt%"=="1" start devmgmt.msc
+if "%qopt%"=="2" start diskmgmt.msc
+if "%qopt%"=="3" start services.msc
+if "%qopt%"=="4" start ncpa.cpl
+if "%qopt%"=="5" start regedit
+if "%qopt%"=="6" start dxdiag
+goto TOOLBOX
+
+:: ============================================================================
+:: [9] XUAT BAO CAO CAU HINH RA FILE TEXT
+:: ============================================================================
+:EXPORT_REPORT
+cls
+echo   === XUAT BAO CAO CAU HINH MAY RA FILE TXT ===
+echo.
+set "DEFAULT_OUT=%USERPROFILE%\Desktop\BaoCao_CauHinh.txt"
+if "%IS_WINPE%"=="1" set "DEFAULT_OUT=X:\BaoCao_CauHinh.txt"
+if "%IS_WINPE%"=="1" if not "%WIN_DRV%"=="NONE" set "DEFAULT_OUT=%WIN_DRV%:\BaoCao_CauHinh.txt"
+
+set "outpath="
+set /p "outpath=  >> Nhap duong dan luu file [Enter de luu tai %DEFAULT_OUT%]: "
+if "%outpath%"=="" set "outpath=%DEFAULT_OUT%"
+
+echo   [*] Dang thu thap du lieu va ghi file...
+(
+    echo ========================================================================
+    echo BAO CAO KIEM TRA PHAN CUNG ^& HE THONG - %DATE% %TIME%
+    echo ========================================================================
+    echo Moi truong chay : %ENV_NAME%  ^|  Chuan Boot: %BOOT_MODE%
+    echo.
+) > "%outpath%"
+
+if "%HAS_PS%"=="1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$cs = Get-CimInstance Win32_ComputerSystem; $bios = Get-CimInstance Win32_BIOS;" ^
+    "Add-Content -Path '%outpath%' -Value ('May tinh : ' + $cs.Manufacturer + ' ' + $cs.Model + ' | S/N: ' + $bios.SerialNumber);" ^
+    "Get-CimInstance Win32_Processor | ForEach-Object { Add-Content -Path '%outpath%' -Value ('CPU      : ' + $_.Name.Trim()) };" ^
+    "Get-CimInstance Win32_PhysicalMemory | ForEach-Object { Add-Content -Path '%outpath%' -Value ('RAM      : ' + [math]::Round($_.Capacity/1GB) + ' GB - ' + $_.ConfiguredClockSpeed + ' MHz - ' + $_.Manufacturer) };" ^
+    "Get-CimInstance Win32_VideoController | ForEach-Object { Add-Content -Path '%outpath%' -Value ('VGA      : ' + $_.Name) };" ^
+    "Get-CimInstance Win32_DiskDrive | ForEach-Object { Add-Content -Path '%outpath%' -Value ('Disk     : ' + $_.Model + ' (' + [math]::Round($_.Size/1GB,1) + ' GB) - Status: ' + $_.Status) };" ^
+    "$k = (Get-CimInstance SoftwareLicensingService -ErrorAction SilentlyContinue).OA3xOriginalProductKey;" ^
+    "Add-Content -Path '%outpath%' -Value ('BIOS Key : ' + $(if($k){$k}else{'Khong co'}));" ^
+    "try { $des=(Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop|Select -First 1).DesignedCapacity; $full=(Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop|Select -First 1).FullChargedCapacity; if($des -gt 0){ $h=[math]::Round(($full/$des)*100,1); Add-Content -Path '%outpath%' -Value ('Pin      : Suc khoe ' + $h + '%% (Thiet ke ' + $des + ' mWh / Hien tai ' + $full + ' mWh)') } } catch {}"
+) else if "%HAS_WMIC%"=="1" (
+    wmic computersystem get manufacturer,model >> "%outpath%"
+    wmic cpu get name >> "%outpath%"
+    wmic memorychip get capacity,speed,manufacturer >> "%outpath%"
+    wmic diskdrive get model,size,status >> "%outpath%"
+)
+
+echo   [OK] Da xuat bao cao thanh cong tai: "%outpath%"
+echo.
+set "openrep="
+set /p "openrep=  [?] Mo xem ngay file bao cao bang Notepad? (Y/N): "
+if /i "%openrep%"=="Y" start notepad "%outpath%"
+goto MENU
